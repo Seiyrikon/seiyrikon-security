@@ -1,5 +1,6 @@
 package com.seiyrikon.seiyrikon_security.service;
 
+import com.seiyrikon.seiyrikon_security.cache.SeiyrikonSecurityRoleCache;
 import com.seiyrikon.seiyrikon_security.constant.AppConstants;
 import com.seiyrikon.seiyrikon_security.exception.auth.SeiyrikonSecurityAuthenticationException;
 import com.seiyrikon.seiyrikon_security.model.SeiyrikonSecurityAuthResponse;
@@ -13,9 +14,7 @@ import com.seiyrikon.seiyrikon_security.util.SeiyrikonSecurityJwtUtilComponent;
 import com.seiyrikon.seiyrikon_security.util.SeiyrikonSecurityPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +30,7 @@ public class SeiyrikonSecurityAuthService {
     private final SeiyrikonSecurityAuthProvider seiyrikonSecurityAuthProvider;
     private final SeiyrikonSecurityJwtUtilComponent seiyrikonSecurityJwtUtilComponent;
     private final SeiyrikonSecurityUserRoleRepository seiyrikonSecurityUserRoleRepository;
+    private final SeiyrikonSecurityRoleCache seiyrikonSecurityRoleCache;
     private final SeiyrikonSecurityTokenSessionRepository seiyrikonSecurityTokenSessionRepository;
 
     /**
@@ -49,7 +49,7 @@ public class SeiyrikonSecurityAuthService {
             throw SeiyrikonSecurityAuthenticationException.invalidCredentials();
         }
 
-        List<String> roles = seiyrikonSecurityUserRoleRepository.findRoleNamesByUserId(user.getUserId());
+        List<String> roles = seiyrikonSecurityRoleCache.reload(user.getUserId());
         if (roles.isEmpty()) {
             throw SeiyrikonSecurityAuthenticationException.userLacksRoles();
         }
@@ -68,7 +68,7 @@ public class SeiyrikonSecurityAuthService {
         seiyrikonSecurityUserRoleRepository.save(
                 new SeiyrikonSecurityUserRole(user.getUserId(), AppConstants.USER_ROLE));
 
-        List<String> roles = seiyrikonSecurityUserRoleRepository.findRoleNamesByUserId(user.getUserId());
+        List<String> roles = seiyrikonSecurityRoleCache.reload(user.getUserId());
         if (roles.isEmpty()) {
             throw SeiyrikonSecurityAuthenticationException.userLacksRoles();
         }
@@ -130,7 +130,7 @@ public class SeiyrikonSecurityAuthService {
             throw SeiyrikonSecurityAuthenticationException.userNotFound();
         }
 
-        List<String> roles = seiyrikonSecurityUserRoleRepository.findRoleNamesByUserId(user.getUserId());
+        List<String> roles = seiyrikonSecurityRoleCache.reload(user.getUserId());
         if (roles.isEmpty()) {
             throw SeiyrikonSecurityAuthenticationException.userLacksRoles();
         }
@@ -188,8 +188,6 @@ public class SeiyrikonSecurityAuthService {
         if (session.getRefreshToken() != null) {
             session.setPreviousRefreshToken(session.getRefreshToken());
             session.setRotatedAt(Instant.now());
-            session.setUpdatedBy(user.getUserId());
-            session.setUpdatedAt(LocalDateTime.now());
         }
 
         session.setToken(accessToken);

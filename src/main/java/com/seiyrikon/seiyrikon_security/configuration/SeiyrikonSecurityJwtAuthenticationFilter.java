@@ -1,9 +1,9 @@
 package com.seiyrikon.seiyrikon_security.configuration;
 
+import com.seiyrikon.seiyrikon_security.cache.SeiyrikonSecurityRoleCache;
 import com.seiyrikon.seiyrikon_security.constant.AppConstants;
 import com.seiyrikon.seiyrikon_security.model.SeiyrikonSecurityUser;
 import com.seiyrikon.seiyrikon_security.repository.SeiyrikonSecurityTokenSessionRepository;
-import com.seiyrikon.seiyrikon_security.repository.SeiyrikonSecurityUserRoleRepository;
 import com.seiyrikon.seiyrikon_security.service.SeiyrikonSecurityAuthProvider;
 import com.seiyrikon.seiyrikon_security.tables.composite.token_session.SeiyrikonSecurityTokenSession;
 import com.seiyrikon.seiyrikon_security.util.SeiyrikonSecurityJwtUtilComponent;
@@ -31,7 +31,7 @@ public class SeiyrikonSecurityJwtAuthenticationFilter extends OncePerRequestFilt
     private final SeiyrikonSecurityJwtConfiguration seiyrikonSecurityJwtConfiguration;
     private final SeiyrikonSecurityJwtUtilComponent seiyrikonSecurityJwtUtilComponent;
     private final SeiyrikonSecurityAuthProvider seiyrikonSecurityAuthProvider;
-    private final SeiyrikonSecurityUserRoleRepository seiyrikonSecurityUserRoleRepository;
+    private final SeiyrikonSecurityRoleCache seiyrikonSecurityRoleCache;
     private final SeiyrikonSecurityTokenSessionRepository seiyrikonSecurityTokenSessionRepository;
 
     @Override
@@ -79,8 +79,8 @@ public class SeiyrikonSecurityJwtAuthenticationFilter extends OncePerRequestFilt
         }
 
         if (SecurityContextHolder.getContext().getAuthentication() == null) {
-            List<String> roles = seiyrikonSecurityUserRoleRepository
-                    .findRoleNamesByUserId(user.getUserId());
+            List<String> roles = seiyrikonSecurityRoleCache
+                    .getRoles(user.getUserId());
 
             List<GrantedAuthority> authorities = roles.stream()
                     .map(SimpleGrantedAuthority::new)

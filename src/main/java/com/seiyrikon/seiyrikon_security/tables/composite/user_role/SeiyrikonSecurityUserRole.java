@@ -5,10 +5,18 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Cache;
+import org.hibernate.annotations.CacheConcurrencyStrategy;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "user_role")
+@EntityListeners(SeiyrikonSecurityUserRoleListener.class)
+@Cacheable
+@Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
+@Table(name = "user_role",
+        indexes = {
+                @Index(name = "idx_user_role_role_id", columnList = "role_id")
+        })
 @Getter
 @Setter
 @NoArgsConstructor
@@ -32,5 +40,7 @@ public class SeiyrikonSecurityUserRole {
         this.id = new SeiyrikonSecurityUserRoleId();
         this.id.setUserId(userId);
         this.id.setRoleId(roleId);
+        this.setAddedAt(LocalDateTime.now());
+        this.setAddedBy(userId);
     }
 }
