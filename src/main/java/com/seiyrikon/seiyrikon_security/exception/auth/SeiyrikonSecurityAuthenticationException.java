@@ -5,7 +5,8 @@ import com.seiyrikon.seiyrikon_security.exception.SeiyrikonSecurityDefaultExcept
 
 public class SeiyrikonSecurityAuthenticationException extends SeiyrikonSecurityDefaultException {
 
-    public SeiyrikonSecurityAuthenticationException(String errorCode, String errorMessage) {
+    public SeiyrikonSecurityAuthenticationException(
+            String errorCode, String errorMessage) {
         super(errorCode, errorMessage);
     }
 
@@ -30,20 +31,6 @@ public class SeiyrikonSecurityAuthenticationException extends SeiyrikonSecurityD
         );
     }
 
-    public static SeiyrikonSecurityAuthenticationException authHeaderIsNullOrNotBearer() {
-        return new SeiyrikonSecurityAuthenticationException(
-                SeiyrikonSecurityExceptionConstant.AUTH_04,
-                SeiyrikonSecurityExceptionConstant.ERR_MESSAGE_04
-        );
-    }
-
-    public static SeiyrikonSecurityAuthenticationException blackListedToken() {
-        return new SeiyrikonSecurityAuthenticationException(
-                SeiyrikonSecurityExceptionConstant.AUTH_05,
-                SeiyrikonSecurityExceptionConstant.ERR_MESSAGE_05
-        );
-    }
-
     public static SeiyrikonSecurityAuthenticationException expiredToken() {
         return new SeiyrikonSecurityAuthenticationException(
                 SeiyrikonSecurityExceptionConstant.AUTH_06,
@@ -62,13 +49,6 @@ public class SeiyrikonSecurityAuthenticationException extends SeiyrikonSecurityD
         return new SeiyrikonSecurityAuthenticationException(
                 SeiyrikonSecurityExceptionConstant.AUTH_08,
                 SeiyrikonSecurityExceptionConstant.ERR_MESSAGE_08
-        );
-    }
-
-    public static SeiyrikonSecurityAuthenticationException unauthenticatedUser() {
-        return new SeiyrikonSecurityAuthenticationException(
-                SeiyrikonSecurityExceptionConstant.AUTH_09,
-                SeiyrikonSecurityExceptionConstant.ERR_MESSAGE_09
         );
     }
 

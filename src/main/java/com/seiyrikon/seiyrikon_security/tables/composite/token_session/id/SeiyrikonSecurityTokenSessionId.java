@@ -16,4 +16,8 @@ public class SeiyrikonSecurityTokenSessionId {
 
     @Column(name = "user_id", length = 50)
     private String userId;
+
+    // One id per login (per device / browser). Stored in both tokens as the "sid" claim.
+    @Column(name = "session_id", length = 36)
+    private String sessionId;
 }

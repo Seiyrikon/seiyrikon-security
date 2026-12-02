@@ -7,7 +7,8 @@ public class SeiyrikonSecurityDefaultException extends RuntimeException {
     private final String errorCode;
     private final String errorMessage;
 
-    public SeiyrikonSecurityDefaultException(String errorCode, String errorMessage) {
+    public SeiyrikonSecurityDefaultException(
+            String errorCode, String errorMessage) {
         super(errorMessage);
 
         this.errorCode = errorCode;

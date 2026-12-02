@@ -1,20 +1,16 @@
 package com.seiyrikon.seiyrikon_security.util;
 
 import com.seiyrikon.seiyrikon_security.configuration.SeiyrikonSecurityTokenConfiguration;
+import com.seiyrikon.seiyrikon_security.constant.AppConstants;
 import com.seiyrikon.seiyrikon_security.exception.auth.SeiyrikonSecurityAuthenticationException;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.ExpiredJwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.*;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import lombok.RequiredArgsConstructor;
 import javax.crypto.SecretKey;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Collections;
 import java.util.Date;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -37,7 +33,8 @@ public class SeiyrikonSecurityJwtUtilComponent {
                 .compact();
     }
 
-    public String generateRefreshToken(Map<String, Object> extraClaims, Object userId) {
+    public String generateRefreshToken(
+            Map<String, Object> extraClaims, Object userId) {
         Instant now = Instant.now();
         Instant jwtExpiration = now.plus(1, ChronoUnit.DAYS);
 
@@ -55,27 +52,29 @@ public class SeiyrikonSecurityJwtUtilComponent {
         return extractClaim(jwt, Claims::getSubject);
     }
 
+    public boolean validToken(String jwt) {
+        try {
+            extractAllClaims(jwt);
+            return true;
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    public String getTokenType(String jwt) {
+        return extractClaim(jwt, c -> c.get(AppConstants.TOKEN_TYPE_CLAIM, String.class));
+    }
+
+    public String getSessionId(String jwt) {
+        return extractClaim(jwt, c -> c.get(AppConstants.SESSION_ID_CLAIM, String.class));
+    }
+
     public Date getJwtIssuedAt(String jwt) {
         return extractClaim(jwt, Claims::getIssuedAt);
     }
 
     public Date getJwtExpiration(String jwt) {
         return extractClaim(jwt, Claims::getExpiration);
-    }
-
-    public List<String> getRoles(String jwt) {
-        Claims claims = extractAllClaims(jwt);
-
-        Object roles = claims.get("roles");
-
-        if(roles instanceof List<?>) {
-            return ((List<?>) roles)
-                    .stream()
-                    .map(Object::toString)
-                    .toList();
-        }
-
-        return Collections.emptyList();
     }
 
     public String getUsername(String jwt) {

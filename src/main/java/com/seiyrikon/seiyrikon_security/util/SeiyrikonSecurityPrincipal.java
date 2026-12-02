@@ -18,11 +18,13 @@ import java.util.stream.Collectors;
 public class SeiyrikonSecurityPrincipal implements UserDetails {
 
     private Object userId;
+    private Object sessionId;
     private List<GrantedAuthority> authorities;
 
     // ← static helper
     public static SeiyrikonSecurityPrincipal getCurrent() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
 
         if (authentication == null || !authentication.isAuthenticated()) {
             throw SeiyrikonSecurityAuthenticationException.authenticatedUserNotFound();

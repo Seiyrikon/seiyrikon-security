@@ -8,4 +8,5 @@ import lombok.Data;
 public class SeiyrikonSecurityAuthResponse {
 
     private String accessToken;
+    private String refreshToken;
 }

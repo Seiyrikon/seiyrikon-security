@@ -1,21 +1,18 @@
 package com.seiyrikon.seiyrikon_security.util;
 
-import com.seiyrikon.seiyrikon_security.repository.SeiyrikonSecurityTokenBlacklistRepository;
+import com.seiyrikon.seiyrikon_security.repository.SeiyrikonSecurityTokenSessionRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 
-@Slf4j
+import java.time.Instant;
+
 @RequiredArgsConstructor
 public class SeiyrikonSecurityTokenCleanupScheduler {
 
-    private final SeiyrikonSecurityTokenBlacklistRepository blacklistRepository;
+    private final SeiyrikonSecurityTokenSessionRepository sessionRepository;
 
     @Scheduled(cron = "${seiyrikon-security.blacklist-cleanup-cron:0 0 * * * *}")
-    public void cleanBlacklistedTokens() {
-        int deleted = blacklistRepository.cleanBlacklistedTokens();
-        if (deleted > 0) {
-            log.info("Seiyrikon Security: removed {} expired blacklisted tokens.", deleted);
-        }
+    public void cleanExpiredSessions() {
+        sessionRepository.deleteExpired(Instant.now());
     }
 }

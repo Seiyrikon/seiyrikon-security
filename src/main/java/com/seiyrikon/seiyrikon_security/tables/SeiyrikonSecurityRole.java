@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.*;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "role")
@@ -19,4 +20,16 @@ public class SeiyrikonSecurityRole {
 
     @Column(name = "name", nullable = false, unique = true, length = 25)
     private String name;
+
+    @Column(name = "added_by", length = 50)
+    private String addedBy;
+
+    @Column(name = "updated_by", length = 50)
+    private String updatedBy;
+
+    @Column(name = "added_at")
+    private LocalDateTime addedAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
 }

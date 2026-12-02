@@ -1,37 +1,44 @@
 package com.seiyrikon.seiyrikon_security.service;
 
 import com.seiyrikon.seiyrikon_security.constant.AppConstants;
+import com.seiyrikon.seiyrikon_security.exception.auth.SeiyrikonSecurityAuthenticationException;
 import com.seiyrikon.seiyrikon_security.model.SeiyrikonSecurityAuthResponse;
 import com.seiyrikon.seiyrikon_security.model.SeiyrikonSecurityUser;
-import com.seiyrikon.seiyrikon_security.exception.auth.SeiyrikonSecurityAuthenticationException;
-import com.seiyrikon.seiyrikon_security.repository.SeiyrikonSecurityTokenBlacklistRepository;
 import com.seiyrikon.seiyrikon_security.repository.SeiyrikonSecurityTokenSessionRepository;
 import com.seiyrikon.seiyrikon_security.repository.SeiyrikonSecurityUserRoleRepository;
-import com.seiyrikon.seiyrikon_security.tables.composite.token_blacklist.SeiyrikonSecurityTokenBlacklist;
 import com.seiyrikon.seiyrikon_security.tables.composite.token_session.SeiyrikonSecurityTokenSession;
+import com.seiyrikon.seiyrikon_security.tables.composite.token_session.id.SeiyrikonSecurityTokenSessionId;
 import com.seiyrikon.seiyrikon_security.tables.composite.user_role.SeiyrikonSecurityUserRole;
 import com.seiyrikon.seiyrikon_security.util.SeiyrikonSecurityJwtUtilComponent;
 import com.seiyrikon.seiyrikon_security.util.SeiyrikonSecurityPrincipal;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 public class SeiyrikonSecurityAuthService {
+
+    // After a refresh token is rotated, the previous one is still accepted for this long.
+    // This covers two tabs refreshing at the same moment.
+    private static final long REFRESH_GRACE_SECONDS = 30;
 
     private final SeiyrikonSecurityAuthProvider seiyrikonSecurityAuthProvider;
     private final SeiyrikonSecurityJwtUtilComponent seiyrikonSecurityJwtUtilComponent;
     private final SeiyrikonSecurityUserRoleRepository seiyrikonSecurityUserRoleRepository;
     private final SeiyrikonSecurityTokenSessionRepository seiyrikonSecurityTokenSessionRepository;
-    private final SeiyrikonSecurityTokenBlacklistRepository seiyrikonSecurityTokenBlacklistRepository;
 
-    public SeiyrikonSecurityAuthResponse authenticate(String identifier, String rawPassword) {
+    /**
+     * Every login creates a NEW session, so a user can be logged in on several devices at once.
+     * deviceName is optional (e.g. "Chrome on Windows").
+     */
+    @Transactional
+    public SeiyrikonSecurityAuthResponse authenticate(String identifier, String rawPassword, String deviceName) {
 
         SeiyrikonSecurityUser user = seiyrikonSecurityAuthProvider.findUser(identifier);
         if (user == null) {
@@ -47,110 +54,153 @@ public class SeiyrikonSecurityAuthService {
             throw SeiyrikonSecurityAuthenticationException.userLacksRoles();
         }
 
-        List<GrantedAuthority> authorities = roles.stream().map(SimpleGrantedAuthority::new).collect(Collectors.toList());
-
-        Map<String, Object> extraClaims = new HashMap<>();
-        extraClaims.put("username", user.getUsername());
-        extraClaims.put("roles", roles);
-
-        String accessToken = seiyrikonSecurityJwtUtilComponent.generateToken(extraClaims, user.getUserId());
-        String refreshToken = seiyrikonSecurityJwtUtilComponent.generateRefreshToken(extraClaims, user.getUserId());
-
-        SeiyrikonSecurityPrincipal principal = SeiyrikonSecurityPrincipal.builder()
-                .userId(user.getUserId())
-                .authorities(authorities)
-                .build();
-
-        UsernamePasswordAuthenticationToken authToken =
-                new UsernamePasswordAuthenticationToken(
-                        principal,
-                        null,
-                        authorities
-                );
-        SecurityContextHolder.getContext().setAuthentication(authToken);
-
-        SeiyrikonSecurityTokenSession tokenSession =
-                seiyrikonSecurityTokenSessionRepository
-                        .findById(new SeiyrikonSecurityTokenSession(user.getUserId())
-                                .getId()).orElse(null);
-
-        if(tokenSession == null) {
-            tokenSession = new SeiyrikonSecurityTokenSession(user.getUserId());
-        }
-        tokenSession.setToken(accessToken);
-        tokenSession.setRefreshToken(refreshToken);
-        seiyrikonSecurityTokenSessionRepository.save(tokenSession);
-
-        return SeiyrikonSecurityAuthResponse.builder()
-                .accessToken(accessToken)
-                .build();
+        return issueTokens(user, roles, UUID.randomUUID().toString(), deviceName);
     }
 
-    public SeiyrikonSecurityAuthResponse register(String identifier) {
+    @Transactional
+    public SeiyrikonSecurityAuthResponse register(String identifier, String deviceName) {
 
         SeiyrikonSecurityUser user = seiyrikonSecurityAuthProvider.findUser(identifier);
         if (user == null) {
             throw SeiyrikonSecurityAuthenticationException.userNotFound();
         }
 
-        seiyrikonSecurityUserRoleRepository.save(new SeiyrikonSecurityUserRole(user.getUserId(), AppConstants.USER_ROLE));
+        seiyrikonSecurityUserRoleRepository.save(
+                new SeiyrikonSecurityUserRole(user.getUserId(), AppConstants.USER_ROLE));
 
         List<String> roles = seiyrikonSecurityUserRoleRepository.findRoleNamesByUserId(user.getUserId());
         if (roles.isEmpty()) {
             throw SeiyrikonSecurityAuthenticationException.userLacksRoles();
         }
 
-        List<GrantedAuthority> authorities = roles.stream().map(SimpleGrantedAuthority::new).collect(Collectors.toList());
+        return issueTokens(user, roles, UUID.randomUUID().toString(), deviceName);
+    }
 
-        Map<String, Object> extraClaims = new HashMap<>();
-        extraClaims.put("username", user.getUsername());
-        extraClaims.put("roles", roles);
+    /**
+     * Exchanges a valid refresh token for a new access token + a new refresh token.
+     * Only the session the refresh token belongs to is touched; other devices are unaffected.
+     */
+    @Transactional
+    public SeiyrikonSecurityAuthResponse refresh(String refreshToken, String deviceName) {
 
-        String accessToken = seiyrikonSecurityJwtUtilComponent.generateToken(extraClaims, user.getUserId());
-        String refreshToken = seiyrikonSecurityJwtUtilComponent.generateRefreshToken(extraClaims, user.getUserId());
+        // 1. Must be a valid (signature + not expired) token of type "refresh"
+        if (refreshToken == null
+                || !seiyrikonSecurityJwtUtilComponent.validToken(refreshToken)
+                || !AppConstants.TOKEN_TYPE_REFRESH.equals(
+                seiyrikonSecurityJwtUtilComponent.getTokenType(refreshToken))) {
+            throw SeiyrikonSecurityAuthenticationException.reAuthenticate();
+        }
 
-        SeiyrikonSecurityPrincipal principal = SeiyrikonSecurityPrincipal.builder()
-                .userId(user.getUserId())
-                .authorities(authorities)
-                .build();
+        String userId = seiyrikonSecurityJwtUtilComponent.getUserId(refreshToken);
+        String sessionId = seiyrikonSecurityJwtUtilComponent.getSessionId(refreshToken);
+        if (sessionId == null) {
+            throw SeiyrikonSecurityAuthenticationException.reAuthenticate();
+        }
 
-        UsernamePasswordAuthenticationToken authToken =
-                new UsernamePasswordAuthenticationToken(
-                        principal,
-                        null,
-                        authorities
-                );
-        SecurityContextHolder.getContext().setAuthentication(authToken);
+        // 2. The session must still exist (logout deletes it)
+        SeiyrikonSecurityTokenSession session = seiyrikonSecurityTokenSessionRepository
+                .findById(new SeiyrikonSecurityTokenSession(userId, sessionId).getId())
+                .orElseThrow(SeiyrikonSecurityAuthenticationException::reAuthenticate);
 
-        SeiyrikonSecurityTokenSession tokenSession =
-                new SeiyrikonSecurityTokenSession(user.getUserId());
-        tokenSession.setRefreshToken(refreshToken);
+        boolean isCurrent = refreshToken.equals(session.getRefreshToken());
 
-        seiyrikonSecurityTokenSessionRepository.save(tokenSession);
+        boolean justRotated = refreshToken.equals(session.getPreviousRefreshToken())
+                && session.getRotatedAt() != null
+                && session.getRotatedAt().plusSeconds(REFRESH_GRACE_SECONDS).isAfter(Instant.now());
+
+        // 3a. Another tab already refreshed a moment ago: hand back the same new pair
+        if (justRotated) {
+            return SeiyrikonSecurityAuthResponse.builder()
+                    .accessToken(session.getToken())
+                    .refreshToken(session.getRefreshToken())
+                    .build();
+        }
+
+        // 3b. An old refresh token outside the grace window: possible theft.
+        //     Remove this session only; other devices stay logged in.
+        if (!isCurrent) {
+            seiyrikonSecurityTokenSessionRepository.delete(session);
+            throw SeiyrikonSecurityAuthenticationException.reAuthenticate();
+        }
+
+        // 4. The user must still exist and still have roles (reloaded, so role changes apply here)
+        SeiyrikonSecurityUser user = seiyrikonSecurityAuthProvider
+                .findUser(seiyrikonSecurityJwtUtilComponent.getUsername(refreshToken));
+        if (user == null) {
+            throw SeiyrikonSecurityAuthenticationException.userNotFound();
+        }
+
+        List<String> roles = seiyrikonSecurityUserRoleRepository.findRoleNamesByUserId(user.getUserId());
+        if (roles.isEmpty()) {
+            throw SeiyrikonSecurityAuthenticationException.userLacksRoles();
+        }
+
+        // Reuse the SAME session id: this is a rotation, not a new login
+        return issueTokens(user, roles, sessionId, deviceName);
+    }
+
+    /** Logs out the current device/browser only. */
+    @Transactional
+    public boolean logout() {
+        SeiyrikonSecurityPrincipal principal = SeiyrikonSecurityPrincipal.getCurrent();
+
+        SeiyrikonSecurityTokenSessionId id = new SeiyrikonSecurityTokenSession(
+                principal.getUserId().toString(), principal.getSessionId().toString()).getId();
+
+        seiyrikonSecurityTokenSessionRepository.deleteById(id);
+
+        return !seiyrikonSecurityTokenSessionRepository.existsById(id);
+    }
+
+    /** Logs the user out of every device. Call this after a password change. */
+    @Transactional
+    public void logoutAll() {
+        seiyrikonSecurityTokenSessionRepository
+                .deleteAllByUserId(SeiyrikonSecurityPrincipal.getCurrentUserId().toString());
+    }
+
+    // Shared by authenticate(), register() and refresh()
+    private SeiyrikonSecurityAuthResponse issueTokens(SeiyrikonSecurityUser user,
+                                                      List<String> roles,
+                                                      String sessionId,
+                                                      String deviceName) {
+
+        Map<String, Object> accessClaims = new HashMap<>();
+        accessClaims.put("username", user.getUsername());
+        accessClaims.put("roles", roles);
+        accessClaims.put(AppConstants.TOKEN_TYPE_CLAIM, AppConstants.TOKEN_TYPE_ACCESS);
+        accessClaims.put(AppConstants.SESSION_ID_CLAIM, sessionId);
+
+        // The refresh token carries no roles; they are reloaded from the database on refresh
+        Map<String, Object> refreshClaims = new HashMap<>();
+        refreshClaims.put("username", user.getUsername());
+        refreshClaims.put(AppConstants.TOKEN_TYPE_CLAIM, AppConstants.TOKEN_TYPE_REFRESH);
+        refreshClaims.put(AppConstants.SESSION_ID_CLAIM, sessionId);
+
+        String accessToken = seiyrikonSecurityJwtUtilComponent.generateToken(accessClaims, user.getUserId());
+        String refreshToken = seiyrikonSecurityJwtUtilComponent.generateRefreshToken(refreshClaims, user.getUserId());
+
+        SeiyrikonSecurityTokenSession session = seiyrikonSecurityTokenSessionRepository
+                .findById(new SeiyrikonSecurityTokenSession(user.getUserId(), sessionId).getId())
+                .orElseGet(() -> new SeiyrikonSecurityTokenSession(user.getUserId(), sessionId));
+
+        // Rotation: remember the token being replaced for the grace window
+        if (session.getRefreshToken() != null) {
+            session.setPreviousRefreshToken(session.getRefreshToken());
+            session.setRotatedAt(Instant.now());
+            session.setUpdatedBy(user.getUserId());
+            session.setUpdatedAt(LocalDateTime.now());
+        }
+
+        session.setToken(accessToken);
+        session.setRefreshToken(refreshToken);
+        session.setExpiresAt(seiyrikonSecurityJwtUtilComponent.getJwtExpiration(refreshToken).toInstant());
+        session.setDeviceName(deviceName);
+        seiyrikonSecurityTokenSessionRepository.save(session);
 
         return SeiyrikonSecurityAuthResponse.builder()
                 .accessToken(accessToken)
+                .refreshToken(refreshToken)
                 .build();
-    }
-
-    public boolean logout() {
-        String userId = SeiyrikonSecurityPrincipal.getCurrentUserId().toString();
-
-        SeiyrikonSecurityTokenSession defaultTokenSession = new SeiyrikonSecurityTokenSession(userId);
-        defaultTokenSession.setToken(AppConstants.TO_CLEAN);
-
-        SeiyrikonSecurityTokenSession tokenSession = seiyrikonSecurityTokenSessionRepository
-                .findById(new SeiyrikonSecurityTokenSession(userId)
-                .getId())
-                .orElse(defaultTokenSession);
-
-        SeiyrikonSecurityTokenBlacklist tokenBlacklist =
-                new SeiyrikonSecurityTokenBlacklist(userId);
-        tokenBlacklist.setToken(tokenSession.getToken());
-
-        SeiyrikonSecurityTokenBlacklist blacklistedToken = seiyrikonSecurityTokenBlacklistRepository.save(tokenBlacklist);
-        seiyrikonSecurityTokenSessionRepository.deleteById(tokenSession.getId());
-
-        return seiyrikonSecurityTokenBlacklistRepository.existsById(blacklistedToken.getId());
     }
 }

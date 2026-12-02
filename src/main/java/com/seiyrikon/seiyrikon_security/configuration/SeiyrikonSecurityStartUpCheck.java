@@ -9,8 +9,10 @@ public class SeiyrikonSecurityStartUpCheck {
 
     @PostConstruct
     public void check() {
-        if(securityTokenConfiguration.getSecretKey() == null || securityTokenConfiguration.getSecretKey().isBlank()) {
-            throw new IllegalStateException("JWT_SECRET_KEY is not set! Check your environment variables.");
+        if(securityTokenConfiguration.getSecretKey() == null
+                || securityTokenConfiguration.getSecretKey().isBlank()) {
+            throw new IllegalStateException(
+                    "JWT_SECRET_KEY is not set! Check your environment variables.");
         }
         System.out.println("JWT Secret Key loaded successfully.");
     }
