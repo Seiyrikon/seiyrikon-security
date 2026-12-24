@@ -9,7 +9,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "token_session")
+@Table(name = "token_session",
+        indexes = {
+                @Index(name = "idx_token_session_session_id", columnList = "session_id")
+        })
 @NoArgsConstructor
 @Getter
 @Setter
