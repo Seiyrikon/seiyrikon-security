@@ -62,7 +62,8 @@ public class SeiyrikonSecurityJwtAuthenticationFilter extends OncePerRequestFilt
 
         String username = seiyrikonSecurityJwtUtilComponent.getUsername(jwt);
 
-        SeiyrikonSecurityUser user = seiyrikonSecurityAuthProvider.findUser(username);
+        SeiyrikonSecurityUser user = seiyrikonSecurityAuthProvider
+                .findUserForRequest(username);
         if (user == null) {
             filterChain.doFilter(request, response);
             return;

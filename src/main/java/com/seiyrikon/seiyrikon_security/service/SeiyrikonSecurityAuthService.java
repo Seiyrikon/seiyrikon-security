@@ -152,6 +152,12 @@ public class SeiyrikonSecurityAuthService {
         return !seiyrikonSecurityTokenSessionRepository.existsById(id);
     }
 
+    /** Logs a specific user out of every device (e.g. an admin deactivating that user). */
+    @Transactional
+    public void logoutAll(String userId) {
+        seiyrikonSecurityTokenSessionRepository.deleteAllByUserId(userId);
+    }
+
     /** Logs the user out of every device. Call this after a password change. */
     @Transactional
     public void logoutAll() {

@@ -23,4 +23,8 @@ public interface SeiyrikonSecurityAuthProvider {
      * @return boolean
      */
     boolean verifyPassword(String rawPassword, String hashedPassword);
+
+    default SeiyrikonSecurityUser findUserForRequest(String username) {
+        return findUser(username);   // uncached unless the app overrides it
+    }
 }
